@@ -10,9 +10,8 @@ A coding agent working on the owner's machine (Claude Code, Codex CLI, Google An
 needs a human decision or wants to report something, and the owner isn't at the keyboard. It should be
 able to phone him, talk it through, and get the outcome back into its work.
 
-This is a **standalone, open-sourceable** tool. Anyone with a Twilio account can run it with no
-Jarvis. Jarvis is an *optional* backend that a user can plug in (over Tailscale) to get Jarvis's
-voice stack and call limits instead of the built-in ones.
+This is a **standalone, open-source** tool. Anyone with a Twilio account can run it. It has no
+dependency on Jarvis, which is prior art only (§2, D9).
 
 ## 2. Prior art: [Jarvis](https://github.com/Ship-Systems/Jarvis) (`crates/augmentagent-phone`, read 2026-12-08)
 
@@ -29,8 +28,7 @@ What this tool borrows *as design*, not as code dependencies:
 - Jarvis's agent tool `phone-tool` is a stdio MCP server with `call_owner`, `phone_status` and
   `phone_hangup`, reached through a private Unix socket.
 
-Jarvis's phone qualification is incomplete according to its own docs. Nothing here depends on it
-except the optional Jarvis backend (D9).
+Jarvis's phone qualification is incomplete according to its own docs. Nothing here depends on it.
 
 ## 3. Shape
 
@@ -40,14 +38,11 @@ Agent session (Claude Code / Codex / Antigravity)
    └─ optional: stdio MCP adapter `callme-agent mcp`                (same API, for sandboxed / no-shell agents)
                      │ local Unix socket (socket-activated, D3)
                      ▼
-         daemon (one per machine, on demand, exits when idle) ── Backend interface (D9)
-                           ├─ StandaloneBackend (default):
-                           │    Twilio REST dial → owner number
-                           │    HTTPS + WSS listener ◄── public ingress (D5) ◄── Twilio
-                           │    voice layer (D4) seeded with the brief
-                           │    per-call event log (SQLite)
-                           └─ JarvisBackend (later): forwards the same API over
-                                Tailscale/SSH to Jarvis's phone-tool
+         daemon (one per machine, on demand, exits when idle)
+                           ├─ Twilio REST dial → owner number
+                           ├─ HTTPS + WSS listener ◄── public ingress (D5) ◄── Twilio
+                           ├─ voice layer (D4) seeded with the brief
+                           └─ per-call event log (SQLite)
 ```
 
 ## 4. Decisions
@@ -57,8 +52,8 @@ Agent session (Claude Code / Codex / Antigravity)
   question the brief can't answer is queued to the agent, which answers with `reply`, and the voice
   layer speaks the answer. Rejected: briefed-only (no new questions mid-call) and handing the call to
   another agent's brain (it lacks the calling agent's context).
-- **D2 — Standalone first, Jarvis optional.** Decided by the maintainer 2026-12-08. Why: open source, and
-  usable from any session without Jarvis running. Cost: the standalone tool re-implements the safety
+- **D2 — Standalone only.** Decided by the maintainer 2026-12-08. Why: open source, and
+  usable from any session with no other system running. Cost: the standalone tool re-implements the safety
   limits in D7. They stay a small, testable module, not Jarvis's full machinery.
 - **D3 — One daemon per machine, started on demand by the OS, exiting when idle.** The daemon
   owns the Twilio listener, the active-call lock, the event log and the D7 limits. Clients (the CLI
@@ -115,21 +110,24 @@ Agent session (Claude Code / Codex / Antigravity)
   - **Busy or limited returns a typed error and is never queued:** `busy`, `quiet_hours` (only
     when quiet hours are configured), `rate_limited{retry_after}`, `daily_cap`, `not_configured`, `unanswered`, `voicemail`. Why: a
     queued call rings hours later about work that's already stale.
-- **D9 — `Backend` interface; Jarvis is a later adapter.** The daemon API (D8) is the contract.
-  `StandaloneBackend` implements it with D4, D5 and D7. `JarvisBackend` forwards the same calls to
-  Jarvis over Tailscale (SSH to `phone-tool`). It needs Jarvis-side work: an `agent` origin, brief
-  injection, and escalation events (Jarvis issue, T6). Stage 1 must keep the API backend-neutral:
-  no Twilio SIDs in tool results, only `call_id`.
+- **D9 — No Jarvis backend.** Decided by the maintainer 2026-12-08. Calls are always placed by this
+  tool's own daemon. Why: the standalone tool covers every need. A Jarvis backend would add only
+  shared call limits (R3) and Jarvis's voice, which the `realtime` layer already covers. It would
+  also need Rust changes in Jarvis. It can come back if R3 becomes a real problem. The API still
+  exposes only `call_id`, never Twilio SIDs, so adding a backend later wouldn't break the CLI.
 - **D10 — Secrets never go in the repo.** Twilio SID, auth token and the LLM key come from the
   environment or an OS keychain entry, or from `config.toml` outside the repo with mode `0600`.
   The repo ships `config.example.toml` only. An operator who already runs Jarvis can copy
   `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_PHONE_NUMBER` from Jarvis's service
   environment into the local config, never into git. CI runs gitleaks with custom rules (D17).
-- **D12 — TypeScript on Node LTS, published to npm (`npx callme-agent`), using the official
-  `@modelcontextprotocol/sdk`.** Decided by the maintainer 2026-12-08. Why: this is how most MCP servers
-  install, and it is the lowest-friction setup for all three clients. Tests use the repo's chosen
-  runner (vitest); Node CI gets the sfw step from the security baseline.
-- **D13 — Name `callme-agent`: one npm package and one binary, CLI first, with an MCP
+- **D12 — TypeScript on Node LTS, using the official `@modelcontextprotocol/sdk` for the MCP
+  adapter. Installed from GitHub; not published to npm.** Decided by the maintainer 2026-12-08.
+  Install: `npm install -g github:nolanmak/callme-agent`. A `prepare` script builds it, then
+  `callme-agent setup` runs. Why a global install and not `npx`: the socket-activated daemon (D3)
+  needs a stable binary path, and `npx` runs from a cache that can move. Why no npm: there's no
+  outside user yet, so publishing would only add a release workflow and a token to guard. Tests
+  use vitest, and Node CI gets the sfw step from the security baseline.
+- **D13 — Name `callme-agent`: one package and one binary, CLI first, with an MCP
   adapter (D16).** Decided by the maintainer 2026-12-08. Commands: `call`, `await`, `reply`, `end`,
   `result` (the agent API, D8), plus `mcp` (the optional stdio adapter), `daemon` (run by
   launchd/systemd, D3), `setup` (config, socket-activation unit, Funnel), `disable`/`enable` and
@@ -184,6 +182,8 @@ Agent session (Claude Code / Codex / Antigravity)
 
 ## 5. Non-goals
 
+- A Jarvis (or other) backend (D9). Publishing to npm (D12).
+
 - Calling anyone but the configured owner. Inbound calls. SMS. Multiple owners per daemon.
 - Live audio into the coding agent. The agent sees text events only.
 - Tools for the voice layer (no web, no shell). It knows only the brief plus `reply` text.
@@ -202,14 +202,13 @@ Agent session (Claude Code / Codex / Antigravity)
   a false negative would drop real calls). Shared phones and someone else answering are accepted.
 - **R3 — `callme-agent` and Jarvis keep separate limits on the shared number**, so both can ring the owner
   at the same moment, and their rate limits don't add up. This is accepted for a single user. It
-  goes away under the JarvisBackend, or with a second Twilio number (about $1.15/month) if it
+  goes away with a second Twilio number (about $1.15/month) if it
   becomes annoying.
 
 ## 7. Glossary
 
 - **owner**: the one person `callme-agent` may call, set in config. This is the same idea as Jarvis's
   owner but a separate store, and they aren't linked.
-- **backend**: where calls are actually placed (Standalone or Jarvis). Not the voice layer.
 - **voice layer**: what speaks and listens on the call (ConversationRelay plus an LLM, or Realtime).
 
 ## 8. Open threads
@@ -221,7 +220,7 @@ Agent session (Claude Code / Codex / Antigravity)
 | T3 | ~~Voicemail~~ Resolved as D15: AMD on. | — | — |
 | T4 | Antigravity: confirm stdio MCP support and its tool-call timeout by experiment | D8 `wait_secs` cap | Stage 3 |
 | T5 | ~~Urgent flag~~ Resolved as D14: no flag, no default quiet hours. | — | — |
-| T6 | The Jarvis-side issue for the JarvisBackend (`agent` origin, brief, escalation) | Stage 4 only | When stage 3 ships |
+| T6 | ~~Jarvis issue~~ Cut by D9. | — | — |
 | T7 | ~~Name~~ Resolved as D13: `callme-agent`. | — | — |
 | T8 | Funnel: keep a static route (always reachable, signature-checked) or open it per call (smaller exposure, about 1–2 s more setup)? | D5, `setup` | Stage 1 |
 | T9 | Under Codex `workspace-write` (network off) and Claude Code's sandbox, can the CLI `connect()` to the daemon's Unix socket? If not, those modes use the MCP adapter. | D16 default per client | Stage 3 experiment |
@@ -247,5 +246,3 @@ Agent session (Claude Code / Codex / Antigravity)
    callme-agent mcp`), Codex (`~/.codex/config.toml` `[mcp_servers.callme-agent]`) and Antigravity
    (`mcp_config.json`), plus a short agent guide on *when* to call. Exit: each client completes a
    live call.
-4. **JarvisBackend (optional).** After T6 lands in Jarvis. Exit: the same three-client test, with
-   `backend = "jarvis"`.
