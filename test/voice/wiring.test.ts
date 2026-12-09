@@ -73,3 +73,23 @@ describe('voice wiring (D4, D5)', () => {
     await expect(new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); })).rejects.toThrow(/403/);
   });
 });
+
+describe('realtime wiring', () => {
+  it('voice = "realtime" answers with Media Streams TwiML on the stream URL', async () => {
+    const home = tempDir();
+    process.env.CALLME_AGENT_HOME = home;
+    const { VALID_TOML } = await import('../helpers/tmp.js');
+    writeConfig(home, VALID_TOML.replace('voice = "relay"', 'voice = "realtime"') + '\n[openai]\napi_key = "fake_openai_key"\n');
+    const paths = resolvePaths();
+    built = await buildDaemon({ paths, listen: { path: paths.socket }, telephony: () => new FakeTelephony(), httpPort: 0, logSink: () => {} });
+    const { call_id } = await built.svc.call({ request_id: 'r', reason: 'R', brief: 'b', questions: [] });
+    const call = built.store.getCall(call_id)!;
+    const cfg = loadConfig(paths.config);
+    const path = `/twilio/answer/${call_id}/${call.token}`;
+    const params = { AnsweredBy: 'human' };
+    const res = await fetch(`http://127.0.0.1:${built.httpPort()}${path}`, { method: 'POST', body: new URLSearchParams(params).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': twilioSignature(cfg.twilio.authToken, cfg.publicUrl + path, params) } });
+    const xml = await res.text();
+    expect(xml).toContain(`<Stream url="wss://example.ts.net/twilio/stream/${call_id}/${call.token}"`);
+    expect(cfg.openai.model).toBe('gpt-realtime-2.1');
+  });
+});

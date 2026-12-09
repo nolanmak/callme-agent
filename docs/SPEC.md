@@ -82,7 +82,7 @@ Agent session (Claude Code / Codex / Antigravity)
     exchanges text with Anthropic Messages (default model `claude-haiku-5-5`, configurable). v1
     supports Anthropic only for relay.
   - `realtime`: Twilio Media Streams (μ-law 8 kHz) bridged to the OpenAI Realtime API. The default
-    model is `gpt-realtime` (configurable). Input transcription must be on, because it is the only
+    model is `gpt-realtime-2.1` (configurable). Input transcription must be on, because it is the only
     source of owner `utterance` text.
   - **Interface.** One prompt builder, shared by both layers. Model-facing tools:
     - `ask_agent(question)` escalates a question and returns at once with "pending: tell the

@@ -4,6 +4,7 @@ import type { Service } from '../service.js';
 import type { CallRow, Store } from '../store.js';
 import type { ChatLlm, LlmHistory, LlmToolUse } from './llm.js';
 import { APOLOGY, GREETING, buildInstructions } from './prompt.js';
+import { runVoiceTool } from './tools.js';
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 const MAX_TOOL_ROUNDS = 5;
@@ -120,34 +121,10 @@ export class RelaySession {
     }
   }
 
-  private runTool(t: LlmToolUse): { id: string; content: string; isError?: boolean } {
-    const callId = this.d.call.id;
-    switch (t.name) {
-      case 'ask_agent': {
-        const q = typeof t.input.question === 'string' ? t.input.question.trim() : '';
-        if (!q) return { id: t.id, content: 'question is required', isError: true };
-        const qid = this.d.svc.escalate(callId, q);
-        return { id: t.id, content: `Escalated to the agent as ${qid}. Tell the owner you are checking; the answer will arrive as a message from the calling agent.` };
-      }
-      case 'record_answer': {
-        const idx = t.input.index;
-        const answer = typeof t.input.answer === 'string' ? t.input.answer.trim() : '';
-        if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx >= this.d.call.questions.length) {
-          return { id: t.id, content: `No question has index ${String(idx)}; indexes run 0 to ${this.d.call.questions.length - 1}.`, isError: true };
-        }
-        if (!answer) return { id: t.id, content: 'answer is required', isError: true };
-        this.d.svc.appendEvent(callId, 'answer', { index: idx, text: answer });
-        return { id: t.id, content: 'Recorded.' };
-      }
-      case 'end_call': {
-        const summary = typeof t.input.summary === 'string' ? t.input.summary.trim() : '';
-        if (summary) this.d.store.setSummary(callId, summary);
-        this.ending = true;
-        return { id: t.id, content: 'Ending the call.' };
-      }
-      default:
-        return { id: t.id, content: `Unknown tool ${t.name}`, isError: true };
-    }
+  private runTool(t: LlmToolUse) {
+    const r = runVoiceTool(t, { call: this.d.call, svc: this.d.svc, store: this.d.store });
+    if (r.endCall) this.ending = true;
+    return r;
   }
 
   private async endSession(lastSpoken: string) {

@@ -9,6 +9,8 @@ import type { CallRow, Store } from '../store.js';
 import { verifyTwilioSignature } from '../twilio.js';
 import { AnthropicLlm, type ChatLlm } from './llm.js';
 import { RelaySession, relayTwiml } from './relay.js';
+import { RealtimeSession } from './realtime.js';
+import type { Telephony } from '../telephony.js';
 
 export interface VoiceDeps {
   svc: Service;
@@ -16,6 +18,7 @@ export interface VoiceDeps {
   log: Logger;
   config: () => Config;
   llm?: (cfg: Config) => ChatLlm;
+  telephony?: Telephony;
   realtime?: (args: { call: CallRow; cfg: Config; ws: import('ws').WebSocket }) => void;
 }
 
@@ -36,8 +39,7 @@ export function makeVoice(d: VoiceDeps): VoiceHooks {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
   return {
     connectVoice: (call, ctx) => {
-      if (ctx.config.voice === 'relay') return relayTwiml(call, ctx.config.publicUrl);
-      return d.realtime ? streamTwiml(call, ctx.config.publicUrl) : relayTwiml(call, ctx.config.publicUrl);
+      return ctx.config.voice === 'realtime' ? streamTwiml(call, ctx.config.publicUrl) : relayTwiml(call, ctx.config.publicUrl);
     },
     onUpgrade: (kind: 'relay' | 'stream', call: CallRow, req: IncomingMessage, socket: Duplex, head: Buffer) => {
       const cfg = d.config();
@@ -49,7 +51,14 @@ export function makeVoice(d: VoiceDeps): VoiceHooks {
         } else if (d.realtime) {
           d.realtime({ call, cfg, ws });
         } else {
-          ws.close(1011, 'realtime voice layer not available');
+          new RealtimeSession({
+            twilio: ws, call, svc: d.svc, store: d.store, log: d.log, cfg,
+            sayAndHangup: async (text) => {
+              const sid = d.store.getCall(call.id)?.sid;
+              if (sid && d.telephony) await d.telephony.updateTwiml(sid, `<Response><Say>${text.replace(/[<&>]/g, '')}</Say><Hangup/></Response>`);
+              else ws.close();
+            },
+          });
         }
       });
     },
