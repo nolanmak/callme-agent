@@ -155,6 +155,40 @@ export class Service {
     return { state: 'ended' };
   }
 
+  /** D1: the voice layer's ask_agent tool. Returns the minted question_id. */
+  escalate(callId: string, text: string): string {
+    const n = this.d.store.eventsAfter(callId, 0).filter((e) => e.type === 'question').length + 1;
+    const questionId = `q_${n}`;
+    this.appendEvent(callId, 'question', { question_id: questionId, text: text.slice(0, 1000) });
+    return questionId;
+  }
+
+  /** Pending escalations: asked, not replied, not expired. */
+  pendingQuestions(callId: string): Array<{ question_id: string; ts: number }> {
+    const ev = this.d.store.eventsAfter(callId, 0);
+    const closed = new Set(ev.filter((e) => e.type === 'reply' || e.type === 'question_expired').map((e) => e.question_id as string));
+    return ev.filter((e) => e.type === 'question' && !closed.has(e.question_id as string)).map((e) => ({ question_id: e.question_id as string, ts: e.ts }));
+  }
+
+  async reply(params: unknown): Promise<{ delivered: true }> {
+    const callId = callIdOf(params);
+    const c = this.mustGet(callId);
+    const p = params as { question_id?: unknown; text?: unknown };
+    if (typeof p.question_id !== 'string' || !p.question_id) throw new ApiError('invalid_request', 'question_id is required');
+    if (typeof p.text !== 'string' || !p.text.trim() || p.text.length > 1000) throw new ApiError('invalid_request', 'text is required (1-1000 chars)');
+    if (c.state === 'ended' || !this.pendingQuestions(callId).some((q) => q.question_id === p.question_id))
+      throw new ApiError('question_closed', `question ${p.question_id} is not open (already answered, expired, unknown, or the call ended)`);
+    this.appendEvent(callId, 'reply', { question_id: p.question_id, text: p.text });
+    this.events.emit('deliver', callId, `The agent answered the owner's question (${p.question_id}): ${p.text}`);
+    return { delivered: true };
+  }
+
+  /** D8 liveness: called by the lifecycle tick for questions older than 90 s. */
+  expireQuestion(callId: string, questionId: string): void {
+    this.appendEvent(callId, 'question_expired', { question_id: questionId });
+    this.events.emit('deliver', callId, `The agent has not answered question ${questionId}. Tell the owner the agent will follow up after the call, then continue.`);
+  }
+
   async result(params: unknown) {
     const callId = callIdOf(params);
     const c = this.mustGet(callId);

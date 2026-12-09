@@ -54,3 +54,16 @@ export function checkCallAllowed(store: Store, cfg: Config, now: number): ApiErr
   if (timeLimitSeconds(store, cfg, now) < 60) return new ApiError('daily_cap', `daily limit of ${cfg.limits.dailyMinutes} call minutes reached`);
   return null;
 }
+
+/** Read-only usage figures for `callme-agent status`. */
+export function usageSummary(store: Store, cfg: Config, now: number) {
+  const u = todaysUsage(store, cfg, now);
+  return {
+    dials_last_10_min: store.dialAttemptsSince(now - TEN_MIN).length,
+    dials_today: u.dials,
+    minutes_today: Math.round((u.seconds / 60) * 10) / 10,
+    max_dials_per_10_min: cfg.limits.dialsPer10Min,
+    max_dials_per_day: cfg.limits.dailyDials,
+    max_minutes_per_day: cfg.limits.dailyMinutes,
+  };
+}

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach } from 'vitest';
@@ -28,6 +28,7 @@ api_key = "fake_anthropic_key"
 `;
 
 export function writeConfig(dir: string, body = VALID_TOML, mode = 0o600): string {
+  mkdirSync(dir, { recursive: true });
   const p = join(dir, 'config.toml');
   writeFileSync(p, body);
   chmodSync(p, mode);
