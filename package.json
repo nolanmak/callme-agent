@@ -1,0 +1,38 @@
+{
+  "name": "callme-agent",
+  "version": "0.0.0",
+  "description": "Let coding agents (Claude Code, Codex, Antigravity) phone you over Twilio and talk it through",
+  "license": "MIT",
+  "author": "Nolan Makatche",
+  "repository": "github:nolanmak/callme-agent",
+  "type": "module",
+  "bin": {
+    "callme-agent": "bin/callme-agent.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "skill",
+    "config.example.toml"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:rules": "bash scripts/test-gitleaks-rules.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "smol-toml": "^1.9.1",
+    "ws": "^8.23.1"
+  }
+}
