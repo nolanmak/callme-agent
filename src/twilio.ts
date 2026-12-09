@@ -79,6 +79,10 @@ export class TwilioClient implements Telephony {
     await this.req('POST', `/Calls/${encodeURIComponent(sid)}.json`, new URLSearchParams({ Status: 'completed' }));
   }
 
+  async updateTwiml(sid: string, twiml: string): Promise<void> {
+    await this.req('POST', `/Calls/${encodeURIComponent(sid)}.json`, new URLSearchParams({ Twiml: twiml }));
+  }
+
   async fetchCall(sid: string): Promise<RemoteCall> {
     const r = await this.req('GET', `/Calls/${encodeURIComponent(sid)}.json`);
     const d = r.duration === null || r.duration === undefined ? null : Number(r.duration);

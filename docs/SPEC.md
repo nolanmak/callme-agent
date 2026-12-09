@@ -82,7 +82,7 @@ Agent session (Claude Code / Codex / Antigravity)
     exchanges text with Anthropic Messages (default model `claude-haiku-5-5`, configurable). v1
     supports Anthropic only for relay.
   - `realtime`: Twilio Media Streams (μ-law 8 kHz) bridged to the OpenAI Realtime API. The default
-    model is `gpt-realtime` (configurable). Input transcription must be on, because it is the only
+    model is `gpt-realtime-2.1` (configurable). Input transcription must be on, because it is the only
     source of owner `utterance` text.
   - **Interface.** One prompt builder, shared by both layers. Model-facing tools:
     - `ask_agent(question)` escalates a question and returns at once with "pending: tell the
@@ -232,7 +232,10 @@ Agent session (Claude Code / Codex / Antigravity)
 - **D12: TypeScript on Node ≥ 22.13, installed from GitHub, not published to npm.**
   - Uses `node:sqlite`, which needs no native build. Uses `ws`, `smol-toml`, and
     `@modelcontextprotocol/sdk` for the MCP adapter only, loaded lazily.
-  - Twilio, Anthropic and OpenAI are called directly over `fetch`/`ws`, with no vendor SDKs.
+  - Anthropic is called through the official `@anthropic-ai/sdk` (streaming, with the assistant
+    content appended to history unchanged, so thinking blocks round-trip and history stays
+    append-only). Twilio and OpenAI are called directly over `fetch`/`ws`. Changed 2026-12-08:
+    the first draft said no vendor SDKs at all.
   - Install with `npm install -g github:nolanmak/callme-agent`. A `prepare` script builds it.
     Then run `callme-agent setup` by hand, interactively. Re-run `setup` after upgrading Node or
     the package; it is idempotent.
@@ -325,7 +328,8 @@ Agent session (Claude Code / Codex / Antigravity)
   - **Unreachable socket.** If connect fails, the client returns `daemon_unreachable`.
 
 - **D19: call store** (SQLite in the state dir, 0600 file in a 0700 dir, WAL).
-  - Tables: `calls`, `events`, `questions`, `dial_attempts` and `requests`.
+  - Tables: `calls`, `events`, `dial_attempts`, `requests` and `settings` (the disabled flag).
+    Question state is derived from events.
   - **One home per fact.** The transcript, answers and escalations are all *derived from events*;
     there is no separate copy.
   - **Retention.** Content columns are purged 7 days after `ended`. Limit ledger rows are kept for
