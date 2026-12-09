@@ -1,0 +1,28 @@
+# gitleaks config for callme-agent. gitleaks loads this file automatically from the repo root.
+# It keeps the default rules and adds the PII and Twilio values this project handles.
+# Fixtures and docs must use the fictional range +1 NXX 555-0100..0199 and placeholder SIDs.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "phone-number-e164"
+description = "Real-looking E.164 phone number (PII). Use +1NXX5550100-0199 in fixtures."
+regex = '''(?:^|[^\w+])(\+[1-9]\d{9,14})\b'''
+secretGroup = 1
+[rules.allowlist]
+regexTarget = "match"
+regexes = ['''\+1\d{3}55501\d{2}''']
+
+[[rules]]
+id = "twilio-account-sid"
+description = "Twilio Account SID (identifies the account; keep in local config only)"
+regex = '''\b(AC[0-9a-fA-F]{32})\b'''
+secretGroup = 1
+
+[[rules]]
+id = "twilio-auth-token"
+description = "Twilio auth token assigned to a twilio/auth-token key"
+regex = '''(?i)(?:twilio[_-]?)?auth[_-]?token\s*[:=]\s*["']?([0-9a-fA-F]{32})\b'''
+secretGroup = 1
+keywords = ["auth"]

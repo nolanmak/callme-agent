@@ -13,3 +13,10 @@ stages are tracked as issues.
   connection and the call limits.
 - Voice runs through Twilio ConversationRelay plus a fast LLM, or through OpenAI Realtime.
 - The only number it can call is the owner's, from local config. Agents can't pass a number.
+
+## Privacy
+
+Phone numbers, call transcripts and Twilio credentials never belong in this repo. `.gitignore`
+blocks local config, databases, audio and logs. `.gitleaks.toml` adds rules for real-looking phone
+numbers and Twilio SIDs and tokens, and CI checks that those rules keep working. In tests and docs,
+use the fictional `+1 555-555-01xx` numbers.
