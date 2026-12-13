@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync, chmodSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, chmodSync, realpathSync, readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,15 @@ export interface SetupSystem {
 }
 
 const E164 = /^\+[1-9]\d{7,14}$/;
+export const AGENT_ALLOW = ['call', 'await', 'reply', 'end', 'result'].map((c) => `Bash(callme-agent ${c}:*)`);
+
+/** Reads a shipped skill file; falls back to the repo copy next to this module (tests, dev checkouts). */
+function readSkill(dir: string, name: string): string {
+  for (const p of [join(dir, name), join(dirname(fileURLToPath(import.meta.url)), '..', 'skill', name)]) {
+    try { return readFileSync(p, 'utf8'); } catch { /* try next */ }
+  }
+  throw new Error(`cannot find skill/${name}`);
+}
 
 export function realSystem(): SetupSystem {
   const run = (cmd: string, args: string[]) => new Promise<{ code: number; stdout: string }>((resolve) => {
@@ -70,7 +79,7 @@ async function funnelUrl(sys: SetupSystem, io: Io, port: number): Promise<string
 
 /** `callme-agent setup`: config (0600), Tailscale Funnel, and the socket-activation unit. Idempotent. */
 export async function runSetup(args: string[], io: Io, sys: SetupSystem = realSystem()): Promise<number> {
-  const { values } = parseArgs({ args, options: { 'no-funnel': { type: 'boolean' }, 'public-url': { type: 'string' }, port: { type: 'string' } }, strict: true });
+  const { values } = parseArgs({ args, options: { 'no-funnel': { type: 'boolean' }, 'public-url': { type: 'string' }, port: { type: 'string' }, 'install-skill': { type: 'boolean' } }, strict: true });
   const paths = resolvePaths({ platform: sys.platform, home: sys.home, env: sys.env });
   const port = values.port ? Number(values.port) : 8879;
 
@@ -131,7 +140,18 @@ export async function runSetup(args: string[], io: Io, sys: SetupSystem = realSy
     io.stdout(`installed ${dir}/callme-agent.{socket,service}\n`);
   }
 
-  // 3. Verify through the socket.
+  // 3. Agent guide (D16). Claude Code reads skills; Codex and Antigravity read AGENTS.md / rules.
+  const skillSrc = join(dirname(sys.entryPath), '..', 'skill');
+  if (values['install-skill']) {
+    const dest = join(sys.home, '.claude', 'skills', 'callme-agent', 'SKILL.md');
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, readSkill(skillSrc, 'SKILL.md'));
+    io.stdout(`installed the Claude Code skill at ${dest}\n`);
+  }
+  io.stdout(`Codex / Antigravity: add ${join(skillSrc, 'AGENTS.md')} to your AGENTS.md or rules.\n`);
+  io.stdout(`Claude Code allow-list (agent commands only; never allow setup/enable/disable):\n  ${AGENT_ALLOW.join(', ')}\n`);
+
+  // 4. Verify through the socket.
   const v = await sys.verify();
   io.stdout(v.ok ? 'daemon reachable and configured.\n' : `daemon check failed: ${v.detail}\n`);
   io.stdout('Re-run `callme-agent setup` after upgrading Node or callme-agent so the unit points at the new paths.\n');

@@ -50,8 +50,6 @@ const requireTty = (io: Io, name: string) => {
   if (!io.isTTY) throw new UsageError(`${name} is an operator command and needs an interactive terminal (R1)`);
 };
 
-const notYet = (name: string): Command['run'] => async (_a, io) => { io.stderr(`callme-agent ${name}: not implemented yet\n`); return 70; };
-
 export const commands: Record<string, Command> = {
   call: {
     summary: 'Place a call to the owner (agent API)',
@@ -95,7 +93,10 @@ export const commands: Record<string, Command> = {
   },
   end: { summary: 'Hang up a call (agent API)', async run(args, io) { const { positionals } = parse(args, {}, 1); return daemonOp(io, 'end', { call_id: positionals[0] }); } },
   result: { summary: 'Print the final result of a call (agent API)', async run(args, io) { const { positionals } = parse(args, {}, 1); return daemonOp(io, 'result', { call_id: positionals[0] }); } },
-  mcp: { summary: 'Run the optional stdio MCP adapter', run: notYet('mcp') },
+  mcp: {
+    summary: 'Run the optional stdio MCP adapter',
+    async run(args) { parse(args, {}, 0); const { runMcpStdio } = await import('./mcp.js'); return runMcpStdio(resolvePaths().socket); },
+  },
   daemon: {
     summary: 'Run the daemon (started by launchd/systemd)',
     async run(args) {
