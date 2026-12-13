@@ -15,6 +15,8 @@ export interface Telephony {
   /** Throws an error with `uncertain: true` when Twilio may or may not have created the call. */
   createCall(p: CreateCallParams): Promise<{ sid: string }>;
   hangup(sid: string): Promise<void>;
+  /** Replace the live call's TwiML (D4 realtime: apologise and hang up). */
+  updateTwiml(sid: string, twiml: string): Promise<void>;
   fetchCall(sid: string): Promise<RemoteCall>;
   listCalls(q: { to: string; from: string; startedAfter: number }): Promise<Array<{ sid: string; startTime: number }>>;
 }

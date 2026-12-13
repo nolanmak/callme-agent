@@ -17,7 +17,9 @@ export class FakeTelephony implements Telephony {
     this.n += 1;
     return { sid: 'CA' + String(this.n).padStart(32, '0') };
   }
+  twimls: Array<[string, string]> = [];
   async hangup(sid: string): Promise<void> { this.hangups.push(sid); }
+  async updateTwiml(sid: string, twiml: string): Promise<void> { this.twimls.push([sid, twiml]); }
   async fetchCall(sid: string) { return this.fetched[sid] ?? { status: 'completed', duration: 0 }; }
   async listCalls(_q: { to: string; from: string; startedAfter: number }) { return this.listed; }
 }

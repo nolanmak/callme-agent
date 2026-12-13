@@ -96,7 +96,7 @@ export function loadConfig(path: string): Config {
     ownerPhone, publicUrl, listenPort, voice, timezone,
     twilio: { accountSid: str(tw, 'account_sid')!, authToken: str(tw, 'auth_token')!, fromNumber },
     anthropic: { apiKey: str(an, 'api_key') ?? '', model: str(an, 'model') ?? 'claude-haiku-5-5' },
-    openai: { apiKey: str(oa, 'api_key') ?? '', model: str(oa, 'model') ?? 'gpt-realtime' },
+    openai: { apiKey: str(oa, 'api_key') ?? '', model: str(oa, 'model') ?? 'gpt-realtime-2.1' },
     limits,
   };
 }

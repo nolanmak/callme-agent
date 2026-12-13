@@ -11,9 +11,7 @@ import { Service } from './service.js';
 import { Store, type CallRow } from './store.js';
 import type { Telephony } from './telephony.js';
 import { TwilioClient } from './twilio.js';
-
-/** Placeholder until the voice layers land (#8): greet, explain, hang up. */
-const NO_VOICE_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response><Say>Hi, this is callme-agent. The voice layer is not installed yet, so this call will end now.</Say><Hangup/></Response>';
+import { makeVoice } from './voice/index.js';
 
 export interface VoiceHooks {
   connectVoice: (call: CallRow, ctx: { config: Config; svc: Service; log: Logger }) => string;
@@ -24,7 +22,7 @@ export interface BuildOptions {
   paths: Paths;
   listen: ListenSpec;
   telephony?: (cfg: Config) => Telephony;
-  voice?: (deps: { svc: Service; store: Store; log: Logger; config: () => Config }) => VoiceHooks;
+  voice?: (deps: { svc: Service; store: Store; log: Logger; config: () => Config; telephony: Telephony }) => VoiceHooks;
   httpPort?: number;
   idleMs?: number;
   tickMs?: number;
@@ -32,7 +30,7 @@ export interface BuildOptions {
   now?: () => number;
 }
 
-export interface BuiltDaemon { daemon: RunningDaemon; svc: Service; store: Store; stop(): Promise<void> }
+export interface BuiltDaemon { daemon: RunningDaemon; svc: Service; store: Store; stop(): Promise<void>; httpPort(): number }
 
 export async function buildDaemon(o: BuildOptions): Promise<BuiltDaemon> {
   const now = o.now ?? Date.now;
@@ -60,12 +58,12 @@ export async function buildDaemon(o: BuildOptions): Promise<BuiltDaemon> {
     return telephony;
   };
   const lazyTel: Telephony = {
-    createCall: (p) => tel().createCall(p), hangup: (s) => tel().hangup(s),
+    createCall: (p) => tel().createCall(p), hangup: (s) => tel().hangup(s), updateTwiml: (s, t) => tel().updateTwiml(s, t),
     fetchCall: (s) => tel().fetchCall(s), listCalls: (q) => tel().listCalls(q),
   };
 
   const svc = new Service({ store, config, telephony: lazyTel, now, log });
-  const voice = o.voice?.({ svc, store, log, config }) ?? { connectVoice: () => NO_VOICE_TWIML };
+  const voice = o.voice ? o.voice({ svc, store, log, config, telephony: lazyTel }) : makeVoice({ svc, store, log, config, telephony: lazyTel });
   const lifecycle = new CallLifecycle({
     store, svc, telephony: lazyTel, now, log, config,
     connectVoice: (call) => voice.connectVoice(call, { config: config(), svc, log }),
@@ -132,5 +130,6 @@ export async function buildDaemon(o: BuildOptions): Promise<BuiltDaemon> {
   };
   void daemon.exited.then(stop);
   await daemon.ready;
-  return { daemon, svc, store, stop };
+  const httpPort = () => { const a = (http as HttpServer | null)?.server.address(); return a && typeof a === 'object' ? a.port : 0; };
+  return { daemon, svc, store, stop, httpPort };
 }

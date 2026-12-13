@@ -64,6 +64,12 @@ describe('TwilioClient (D20)', () => {
     expect(new URLSearchParams(calls[0]!.init.body as string).get('Status')).toBe('completed');
   });
 
+  it('replaces a live call\'s TwiML (used to apologise and hang up)', async () => {
+    const { f, calls } = fakeFetch(() => new Response('{}', { status: 200 }));
+    await client(f).updateTwiml('CAabc', '<Response><Say>Sorry</Say><Hangup/></Response>');
+    expect(new URLSearchParams(calls[0]!.init.body as string).get('Twiml')).toBe('<Response><Say>Sorry</Say><Hangup/></Response>');
+  });
+
   it('fetches status and duration as numbers', async () => {
     const { f } = fakeFetch(() => new Response(JSON.stringify({ status: 'completed', duration: '42' }), { status: 200 }));
     expect(await client(f).fetchCall('CAabc')).toEqual({ status: 'completed', duration: 42 });
