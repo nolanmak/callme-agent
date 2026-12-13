@@ -408,10 +408,10 @@ Agent session (Claude Code / Codex / Antigravity)
 | # | Question | Blocks | Owner / trigger |
 |---|---|---|---|
 | T1–T3, T5–T7 | Resolved (D4, D12, D15, D14, D9, D13). | — | — |
-| T4 | Antigravity: does its agent have a shell, and with what command timeout? Where do its rules live? Does it support stdio MCP? | Stage 3 Antigravity path | #11 experiment |
+| T4 | ~~Antigravity~~ Resolved 2026-12-12 with the `agy` CLI: its agent has a shell, so the CLI works; under `--sandbox` the socket is blocked (EPERM, exit 20) and the MCP adapter (`agy mcp add`) reaches the daemon. Rules: the AGENTS.md snippet. | — | — |
 | T8 | ~~Funnel per call or static?~~ Static (D5). | — | — |
-| T9 | Can the CLI **and** the MCP adapter `connect()` to the daemon socket under Codex `workspace-write` and the Claude Code sandbox? If both are blocked, document the sandbox allow-list for the socket path. | Per-client default | #11 experiment; Claude Code unsandboxed is verified in stage 1 |
-| T10 | What are the shell-command timeouts for Claude Code (Bash, 2 min default), Codex and Antigravity? `await --wait` defaults to 20 s, so only a client below 20 s needs a change. | Skill text | #11 |
+| T9 | ~~Sandbox reachability~~ Resolved 2026-12-12 by experiment. All three sandboxes block `connect()` to the socket (EPERM → `daemon_unreachable`, exit 20). Fixes: Claude Code `sandbox.network.allowUnixSockets: [<socket dir>]`; Codex `workspace-write` → the MCP adapter (MCP servers run outside its sandbox; pre-approve its tools) or `codex sandbox --allow-unix-socket`; Antigravity `--sandbox` → the MCP adapter. Unsandboxed, the CLI works in all three. | — | — |
+| T10 | ~~Shell timeouts~~ Claude Code Bash defaults to 2 min; Codex runs long commands as background sessions; Antigravity ran a 45 s-class command in print mode without issue. `await --wait 20` (max 45) fits all three. | — | — |
 | T11 | Does Twilio send `X-Twilio-Signature` on ConversationRelay and Media Streams WebSocket upgrades? The token check (D5) is structural either way; the signature is extra. | D5 WS check | #8 / #9, during the live test |
 | T12 | Does `timeLimit` count from create or from answer? The daemon watchdog (D7) is the primary bound either way. | None | #6 live test |
 

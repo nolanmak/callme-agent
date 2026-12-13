@@ -94,4 +94,18 @@ describe('setup (D3, D5, D10, D12)', () => {
     expect(await runSetup(['--no-funnel', '--public-url', 'https://box.tail1234.ts.net'], io().io, sys)).toBe(0);
     expect(tries).toEqual([]);
   });
+
+  it('--install-skill copies SKILL.md into ~/.claude/skills and prints the allow-list and AGENTS.md hint', async () => {
+    const home = tempDir();
+    const { sys } = fakeSys('darwin', home);
+    writeConfig(join(home, 'cma'));
+    const { io: o, out } = io();
+    expect(await runSetup(['--no-funnel', '--install-skill'], o, sys)).toBe(0);
+    const installed = readFileSync(join(home, '.claude', 'skills', 'callme-agent', 'SKILL.md'), 'utf8');
+    expect(installed).toMatch(/^---\nname: callme-agent/);
+    const text = out.join('');
+    expect(text).toContain('Bash(callme-agent call:*)');
+    expect(text).not.toContain('Bash(callme-agent:*)');
+    expect(text).toMatch(/AGENTS\.md/);
+  });
 });
