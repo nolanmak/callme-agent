@@ -9,6 +9,14 @@ import { runVoiceTool } from './tools.js';
 
 type Sock = Pick<WebSocket, 'send' | 'on' | 'readyState' | 'close'>;
 
+const BACKCHANNEL = new Set(['ok', 'okay', 'yeah', 'yes', 'yep', 'mm', 'mhm', 'hmm', 'uh', 'huh', 'um', 'right', 'sure', 'got', 'it', 'cool', 'nice', 'alright']);
+
+/** Barge-in needs at least three real words that are not just backchannel (Jarvis used the same rule). */
+export function isRealInterruption(text: string): boolean {
+  const words = text.toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  return words.filter((w) => !BACKCHANNEL.has(w)).length >= 3;
+}
+
 export interface RealtimeDeps {
   twilio: Sock;
   call: CallRow;
@@ -37,6 +45,8 @@ export class RealtimeSession {
   private streamSid: string | null = null;
   private responding = false;
   private playing = false;
+  private heard = new Map<string, string>();
+  private bargedIn = new Set<string>();
   private markSeq = 0;
   private greetingPending = true;
   private needResponse = false;
@@ -60,8 +70,11 @@ export class RealtimeSession {
           audio: {
             input: {
               format: { type: 'audio/pcmu' },
-              transcription: { model: 'gpt-4o-mini-transcribe' },
-              turn_detection: { type: 'server_vad' },
+              transcription: { model: 'gpt-4o-mini-transcribe', language: 'en' },
+              noise_reduction: { type: 'near_field' },
+              // Live test 2026-12-14: raw server VAD cut the agent off on music and background noise.
+              // Semantic VAD ends turns on meaning; interruptions are decided here, on real words.
+              turn_detection: { type: 'semantic_vad', eagerness: 'low', create_response: true, interrupt_response: false },
             },
             output: { format: { type: 'audio/pcmu' }, voice: 'marin' },
           },
@@ -147,11 +160,17 @@ export class RealtimeSession {
         if (text) this.d.svc.appendEvent(callId, 'utterance', { speaker: 'owner', text });
         return;
       }
-      case 'input_audio_buffer.speech_started':
-        // Barge-in: stop what Twilio is still playing, and stop generation if it is still running.
-        if (this.playing && this.streamSid) { this.sendTwilio({ event: 'clear', streamSid: this.streamSid }); this.playing = false; }
-        if (this.responding && !this.greetingPending) this.sendOai({ type: 'response.cancel' });
+      case 'conversation.item.input_audio_transcription.delta': {
+        const id = String(m.item_id ?? '');
+        const heard = (this.heard.get(id) ?? '') + String(m.delta ?? '');
+        this.heard.set(id, heard);
+        if (!this.bargedIn.has(id) && isRealInterruption(heard) && (this.playing || this.responding) && !this.greetingPending) {
+          this.bargedIn.add(id);
+          if (this.playing && this.streamSid) { this.sendTwilio({ event: 'clear', streamSid: this.streamSid }); this.playing = false; }
+          if (this.responding) this.sendOai({ type: 'response.cancel' });
+        }
         return;
+      }
       case 'response.function_call_arguments.done': {
         let input: Record<string, unknown> = {};
         try { input = JSON.parse(String(m.arguments ?? '{}')) as Record<string, unknown>; } catch { /* invalid JSON: tool rejects */ }
