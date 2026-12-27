@@ -109,7 +109,9 @@ describe('realtime specifics (D4)', () => {
     expect(upd.audio.input.format.type).toBe('audio/pcmu');
     expect(upd.audio.output.format.type).toBe('audio/pcmu');
     expect(upd.audio.input.transcription.model).toBeTruthy();
-    expect(upd.audio.input.turn_detection.type).toMatch(/vad/);
+    expect(upd.audio.input.turn_detection).toMatchObject({ type: 'semantic_vad', eagerness: 'low', interrupt_response: false, create_response: true });
+    expect(upd.audio.input.noise_reduction).toEqual({ type: 'near_field' });
+    expect(upd.audio.input.transcription.language).toBe('en');
     expect(upd.tools.map((t: { name: string }) => t.name).sort()).toEqual(['ask_agent', 'end_call', 'record_answer']);
   });
 
@@ -128,30 +130,48 @@ describe('realtime specifics (D4)', () => {
     expect(h.openai.sock.sent.some((m) => m.type === 'input_audio_buffer.append')).toBe(true);
   });
 
-  it('barge-in while audio is still playing clears Twilio playback; the playback mark coming back means nothing to clear', async () => {
-    const h = await makeRealtime();
-    h.script([{ say: 'A long answer.' }]);
-    await h.ownerSays('tell me');
-    const clears = () => h.twilio.sent.filter((m) => m.event === 'clear').length;
-    expect(h.twilio.sent.filter((m) => m.event === 'mark').at(-1)).toBeTruthy();
-    const before = clears();
-    await h.interrupt();
-    expect(clears()).toBe(before + 1);
-    h.script([{ say: 'Short.' }]);
-    await h.ownerSays('ok');
-    const mark2 = h.twilio.sent.filter((m) => m.event === 'mark').at(-1)!;
-    h.twilio.recv({ event: 'mark', streamSid: 'MZ1', mark: mark2.mark });
-    const after = clears();
-    await h.interrupt();
-    expect(clears()).toBe(after);
-  });
-
-  it('barge-in while the model is still generating cancels the response', async () => {
+  it('noise does not interrupt: speech_started alone neither clears playback nor cancels (live test 2026-12-14)', async () => {
     const h = await makeRealtime();
     h.openai.sock.recv({ type: 'response.created' });
     h.openai.sock.recv({ type: 'response.output_audio.delta', item_id: 'x', delta: 'AA==' });
-    await h.interrupt();
+    h.openai.sock.recv({ type: 'input_audio_buffer.speech_started' });
+    await h.settle();
+    expect(h.twilio.sent.some((m) => m.event === 'clear')).toBe(false);
+    expect(h.openai.cancelled).toBe(0);
+  });
+
+  it('three real words from the owner while the agent talks is a barge-in: clear playback and cancel', async () => {
+    const h = await makeRealtime();
+    h.openai.sock.recv({ type: 'response.created' });
+    h.openai.sock.recv({ type: 'response.output_audio.delta', item_id: 'x', delta: 'AA==' });
+    h.openai.sock.recv({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'in_9', delta: 'Wait, ' });
+    await h.settle();
+    expect(h.openai.cancelled).toBe(0);
+    h.openai.sock.recv({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'in_9', delta: 'hold on a second' });
+    await h.settle();
+    expect(h.twilio.sent.filter((m) => m.event === 'clear')).toHaveLength(1);
     expect(h.openai.cancelled).toBe(1);
-    expect(h.twilio.sent.some((m) => m.event === 'clear')).toBe(true);
+  });
+
+  it('backchannels never barge in', async () => {
+    const h = await makeRealtime();
+    h.openai.sock.recv({ type: 'response.created' });
+    h.openai.sock.recv({ type: 'response.output_audio.delta', item_id: 'x', delta: 'AA==' });
+    h.openai.sock.recv({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'in_8', delta: 'mm hmm okay yeah' });
+    await h.settle();
+    expect(h.openai.cancelled).toBe(0);
+    expect(h.twilio.sent.some((m) => m.event === 'clear')).toBe(false);
+  });
+
+  it('after the agent finishes, words from the owner do not cancel anything (nothing to cancel)', async () => {
+    const h = await makeRealtime();
+    h.script([{ say: 'Done talking.' }]);
+    await h.ownerSays('hello there friend');
+    const mark = h.twilio.sent.filter((m) => m.event === 'mark').at(-1)!;
+    h.twilio.recv({ event: 'mark', streamSid: 'MZ1', mark: mark.mark });
+    const before = h.openai.cancelled;
+    h.openai.sock.recv({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'in_7', delta: 'one two three four' });
+    await h.settle();
+    expect(h.openai.cancelled).toBe(before);
   });
 });
