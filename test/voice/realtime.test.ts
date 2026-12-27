@@ -5,6 +5,7 @@ import { Store } from '../../src/store.js';
 import { loadConfig } from '../../src/config.js';
 import { Service } from '../../src/service.js';
 import { createLogger } from '../../src/redact.js';
+import { CallLifecycle } from '../../src/lifecycle.js';
 import { RealtimeSession } from '../../src/voice/realtime.js';
 import { FakeTelephony, FakeClock } from '../helpers/fakes.js';
 import { tempDir, writeConfig } from '../helpers/tmp.js';
@@ -58,6 +59,7 @@ async function makeRealtime(): Promise<Harness & { twilio: FakeSocket; openai: F
   const clock = new FakeClock();
   const tel = new FakeTelephony();
   const svc = new Service({ store, config: () => cfg, telephony: tel, now: clock.now, log: createLogger(() => {}) });
+  const life = new CallLifecycle({ store, svc, telephony: tel, now: clock.now, log: createLogger(() => {}), config: () => cfg, connectVoice: () => '' });
   const { call_id } = await svc.call({ request_id: 'r', reason: 'Deploy v2 to prod', brief: 'We are about to deploy v2. Tests pass.', questions: ['Ship it today?', 'Which region first?'] });
   store.setState(call_id, 'in_progress', { answeredAt: clock.t });
   const call = store.getCall(call_id)!;
@@ -96,6 +98,7 @@ async function makeRealtime(): Promise<Harness & { twilio: FakeSocket; openai: F
     lastModelInput: lastUserText,
     aborted: () => openai.cancelled > 0,
     settle,
+    advance: async (seconds) => { clock.advance(seconds * 1000); await life.tick(); await settle(); },
   };
 }
 

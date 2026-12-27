@@ -3,8 +3,11 @@
 Let a coding agent (Claude Code, Codex, Google Antigravity) phone you over Twilio, talk a question
 through, and get the answers back into its work.
 
-Status: design. Nothing is built yet. The spec is in [`docs/SPEC.md`](docs/SPEC.md), and the build
-stages are tracked as issues.
+Status: working, early. The daemon, CLI, both voice layers, mid-call questions, the MCP adapter and the
+agent skill are built and tested against fakes. One live call (2026-12-14, OpenAI Realtime) connected
+end to end and recorded an answer; it was choppy because of background noise, which has since been
+fixed but not yet heard on another call. Live calls with `voice = "relay"`, a mid-call question, and
+Codex or Antigravity as the caller are still to do. The design is in [`docs/SPEC.md`](docs/SPEC.md).
 
 - CLI first: agents run `callme-agent call | await | reply | end | result` from the shell, so
   nothing runs between calls. An optional MCP adapter (`callme-agent mcp`) exists for agents without

@@ -4,6 +4,7 @@ import { Store } from '../../src/store.js';
 import { loadConfig } from '../../src/config.js';
 import { Service } from '../../src/service.js';
 import { createLogger } from '../../src/redact.js';
+import { CallLifecycle } from '../../src/lifecycle.js';
 import { RelaySession, relayTwiml } from '../../src/voice/relay.js';
 import type { ChatLlm, LlmTurn, LlmHistory } from '../../src/voice/llm.js';
 import { FakeTelephony, FakeClock } from '../helpers/fakes.js';
@@ -41,7 +42,9 @@ async function makeRelay(): Promise<Harness & { ws: FakeWs; llm: FakeLlm }> {
   const cfg = loadConfig(writeConfig(dir));
   const store = Store.open(join(dir, 'c.db'));
   const clock = new FakeClock();
-  const svc = new Service({ store, config: () => cfg, telephony: new FakeTelephony(), now: clock.now, log: createLogger(() => {}) });
+  const tel = new FakeTelephony();
+  const svc = new Service({ store, config: () => cfg, telephony: tel, now: clock.now, log: createLogger(() => {}) });
+  const life = new CallLifecycle({ store, svc, telephony: tel, now: clock.now, log: createLogger(() => {}), config: () => cfg, connectVoice: () => '' });
   const { call_id } = await svc.call({ request_id: 'r', reason: 'Deploy v2 to prod', brief: 'We are about to deploy v2. Tests pass.', questions: ['Ship it today?', 'Which region first?'] });
   store.setState(call_id, 'in_progress', { answeredAt: clock.t });
   const call = store.getCall(call_id)!;
@@ -61,6 +64,7 @@ async function makeRelay(): Promise<Harness & { ws: FakeWs; llm: FakeLlm }> {
     lastModelInput: () => { const h = llm.histories.at(-1) ?? []; const u = [...h].reverse().find((m) => m.role === 'user'); return JSON.stringify(u?.content ?? ''); },
     aborted: () => llm.aborted,
     settle,
+    advance: async (seconds) => { clock.advance(seconds * 1000); await life.tick(); await settle(); },
   };
 }
 

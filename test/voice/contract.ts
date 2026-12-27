@@ -26,6 +26,8 @@ export interface Harness {
   /** Whether the in-flight model turn was aborted. */
   aborted(): boolean;
   settle(): Promise<void>;
+  /** Move the daemon's clock forward and run its periodic work, as in a real call. */
+  advance(seconds: number): Promise<void>;
 }
 
 /** D4: the shared contract every VoiceLayer must pass. */
@@ -74,6 +76,44 @@ export function voiceLayerContract(name: string, make: () => Promise<Harness>) {
       await h.settle();
       expect(h.lastModelInput()).toContain('0.2 percent over the last hour');
       expect(h.spoken().join('')).toContain('0.2 percent');
+    });
+
+    it('an agent reply after 20 s of waiting is still spoken, and the owner can talk meanwhile (D8)', async () => {
+      const h = await make();
+      h.script([{ say: 'Let me check.', tools: [{ name: 'ask_agent', input: { question: 'Error rate now?' } }] }, { say: 'I asked.' }]);
+      await h.ownerSays('What is the error rate?');
+      const [q] = h.svc.pendingQuestions(h.call.id);
+      await h.advance(20);
+      expect(h.svc.pendingQuestions(h.call.id)).toHaveLength(1);
+      h.script([{ say: 'Still waiting on that.' }]);
+      await h.ownerSays('Any news?');
+      expect(h.spoken().join('')).toContain('Still waiting on that.');
+      h.script([{ say: 'It is 0.2 percent.' }]);
+      await h.svc.reply({ call_id: h.call.id, question_id: q!.question_id, text: 'Error rate is 0.2%' });
+      await h.settle();
+      expect(h.lastModelInput()).toContain('Error rate is 0.2%');
+      expect(h.spoken().join('')).toContain('It is 0.2 percent.');
+    });
+
+    it('a question the agent never answers expires after 90 s: the owner is told, the call goes on, a late reply is refused (D8)', async () => {
+      const h = await make();
+      h.script([{ say: 'Let me check.', tools: [{ name: 'ask_agent', input: { question: 'Error rate now?' } }] }, { say: 'I asked.' }]);
+      await h.ownerSays('What is the error rate?');
+      const [q] = h.svc.pendingQuestions(h.call.id);
+      await h.advance(89);
+      expect(h.store.eventsAfter(h.call.id, 0).some((e) => e.type === 'question_expired')).toBe(false);
+      h.script([{ say: 'They will follow up after the call.' }]);
+      await h.advance(2);
+      expect(h.store.eventsAfter(h.call.id, 0).filter((e) => e.type === 'question_expired')).toMatchObject([{ question_id: q!.question_id }]);
+      expect(h.lastModelInput()).toContain('follow up after the call');
+      expect(h.spoken().join('')).toContain('They will follow up after the call.');
+      await expect(h.svc.reply({ call_id: h.call.id, question_id: q!.question_id, text: 'late' })).rejects.toMatchObject({ code: 'question_closed' });
+      expect(h.sessionEnded()).toBe(false);
+      expect(h.store.getCall(h.call.id)!.state).toBe('in_progress');
+      h.script([{ say: 'Sure, what else?' }]);
+      await h.ownerSays('Fine, next question.');
+      expect(h.spoken().join('')).toContain('Sure, what else?');
+      expect((await h.svc.result({ call_id: h.call.id })).escalations).toMatchObject([{ status: 'expired', reply: null }]);
     });
 
     it('end_call stores the summary, speaks the goodbye and ends the session', async () => {
